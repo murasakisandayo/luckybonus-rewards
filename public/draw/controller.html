@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ラキボ杯 抽選操作リモコン</title>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #f8fafc; color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      padding: 16px; display: flex; flex-direction: column; gap: 16px;
+      max-width: 480px; margin: 0 auto;
+    }
+    .card {
+      background: #ffffff; border-radius: 16px; padding: 16px;
+      box-shadow: 0 2px 10px rgba(147, 51, 234, 0.08); border: 1px solid #e9d5ff;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    h2 { font-size: 15px; color: #581c87; font-weight: 800; }
+    
+    .session-badge {
+      background: #f3e8ff; border: 2px dashed #a855f7; padding: 12px; border-radius: 12px;
+      text-align: center; font-size: 14px; font-weight: bold; color: #6b21a8;
+    }
+    .session-id { font-size: 24px; color: #9333ea; font-family: monospace; letter-spacing: 2px; }
+
+    input[type="text"], textarea {
+      width: 100%; border: 1px solid #cbd5e1; border-radius: 8px;
+      padding: 8px; font-size: 12px; font-family: inherit;
+    }
+    textarea { height: 60px; font-family: monospace; }
+
+    button {
+      border: none; border-radius: 10px; font-weight: bold; cursor: pointer; transition: opacity 0.2s;
+    }
+    button:active { opacity: 0.8; }
+    
+    .btn-draw {
+      background: linear-gradient(90deg, #9333ea 0%, #4f46e5 100%);
+      color: #ffffff; font-size: 18px; padding: 16px; box-shadow: 0 4px 12px rgba(147, 51, 234, 0.3);
+    }
+    .btn-draw:disabled { background: #cbd5e1; box-shadow: none; }
+    .btn-secondary { background: #f3e8ff; color: #6b21a8; padding: 10px; font-size: 13px; }
+    .btn-finish { background: #ef4444; color: #ffffff; padding: 12px; font-size: 14px; }
+
+    .toggle-wrapper {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 13px; font-weight: bold; color: #334155;
+    }
+    .switch { position: relative; display: inline-block; width: 40px; height: 22px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+      background-color: #cbd5e1; transition: .3s; border-radius: 22px;
+    }
+    .slider:before {
+      position: absolute; content: ""; height: 16px; width: 16px;
+      left: 3px; bottom: 3px; background-color: white; transition: .3s; border-radius: 50%;
+    }
+    input:checked + .slider { background-color: #9333ea; }
+    input:checked + .slider:before { transform: translateX(18px); }
+
+    .history-box {
+      max-height: 120px; overflow-y: auto; font-size: 12px;
+      border-top: 1px solid #f1f5f9; padding-top: 8px;
+    }
+    .history-item { padding: 4px 0; color: #475569; border-bottom: 1px dashed #f1f5f9; }
+    .memo-tag { color: #9333ea; font-weight: bold; margin-left: 6px; }
+  </style>
+</head>
+<body>
+
+  <!-- セッション情報 -->
+  <div class="card">
+    <h2>📱 セッション管理</h2>
+    <div class="session-badge">
+      <div>ディスプレイ入力用 セッションID</div>
+      <div class="session-id" id="sessionIdDisplay">------</div>
+      <div id="connStatus" style="font-size:11px; color:#d97706; margin-top:4px;">タブレットの接続待ち...</div>
+    </div>
+    <div>
+      <label style="font-size:11px; color:#64748b; font-weight:bold;">Discord Webhook URL</label>
+      <input type="text" id="discordWebhookUrl" placeholder="https://discord.com/api/webhooks/..." style="font-size:11px; padding:6px; margin-top:4px;">
+    </div>
+  </div>
+
+  <!-- リスト読み込み -->
+  <div class="card">
+    <h2>📋 Tonamel CSV / リスト読み込み</h2>
+    <input type="file" id="csvFileInput" accept=".csv" style="font-size:12px;" onchange="handleFileSelect(event)">
+    <textarea id="listText" placeholder="TonamelのCSV内容を貼り付け"></textarea>
+    <button class="btn-secondary" onclick="startSessionWithList()">セッション開始（リストをディスプレイへ送信）</button>
+  </div>
+
+  <!-- 抽選操作 -->
+  <div class="card">
+    <div class="toggle-wrapper">
+      <span>重複当選を防止</span>
+      <label class="switch">
+        <input type="checkbox" id="preventDuplicateToggle" checked onchange="toggleDuplicate()">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div>
+      <label style="font-size:11px; color:#475569; font-weight:bold;">🎁 今回の協賛品・メモ（非公開）</label>
+      <input type="text" id="itemMemoInput" placeholder="例: ○○様提供 プレイマット" style="margin-top:4px;">
+    </div>
+
+    <div style="text-align: center; font-size: 13px; font-weight: bold; color: #7e22ce;" id="remainCountText">
+      残り -- 名 / 全 -- 名
+    </div>
+
+    <button class="btn-draw" id="drawBtn" onclick="requestDraw()" disabled>🎯 抽選スタート</button>
+  </div>
+
+  <!-- 履歴 & セッション終了 -->
+  <div class="card">
+    <h2>🎉 当選者履歴 (手元記録)</h2>
+    <div class="history-box" id="localHistory">
+      <div style="color:#94a3b8;">まだ当選者はいません</div>
+    </div>
+    <button class="btn-finish" onclick="finishSession()">🏁 セッション終了（Discord送信＆感謝画面へ）</button>
+  </div>
+
+  <script>
+    // ランダムな6桁セッションIDを発行
+    const sessionId = Math.random().toString(36).substring(2, 8).toUpperCase();
+    document.getElementById('sessionIdDisplay').textContent = sessionId;
+
+    const peer = new Peer(`luckybo-session-${sessionId}`);
+    let conn = null;
+    let participants = [];
+    let winnersList = [];
+
+    document.getElementById('discordWebhookUrl').value = localStorage.getItem('luckybo_discord_webhook') || '';
+    document.getElementById('discordWebhookUrl').addEventListener('change', (e) => {
+      localStorage.setItem('luckybo_discord_webhook', e.target.value.trim());
+    });
+
+    peer.on('connection', (c) => {
+      conn = c;
+      document.getElementById('connStatus').textContent = "🟢 ディスプレイ接続完了！";
+      document.getElementById('connStatus').style.color = "#15803d";
+      document.getElementById('drawBtn').disabled = false;
+
+      // すでにリストが読み込まれていれば自動送信
+      if (participants.length > 0) {
+        sendListToDisplay();
+      }
+    });
+
+    function handleFileSelect(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => { document.getElementById('listText').value = e.target.result; };
+      reader.readAsText(file);
+    }
+
+    // Tonamel対応・エントリー名優先＆厳密除外型CSVパース
+    function parseListText(text) {
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length === 0) return [];
+
+      const parseCSVLine = (line) => line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(p => p.trim().replace(/^"|"$/g, ''));
+      const headerParts = parseCSVLine(lines[0]);
+      
+      let entryNameIndex = -1, accountNameIndex = -1, checkinIndex = -1, statusIndex = -1, paymentIndex = -1;
+
+      headerParts.forEach((col, idx) => {
+        const c = col.toLowerCase();
+        
+        if (c.includes('エントリー名') || c.includes('表示名') || c.includes('エントリー時の')) {
+          if (entryNameIndex === -1) entryNameIndex = idx;
+        }
+        
+        if ((c.includes('名前') || c.includes('プレイヤー') || c.includes('name') || c.includes('ユーザー')) && !c.includes('id') && !c.includes('コード')) {
+          if (accountNameIndex === -1) accountNameIndex = idx;
+        }
+
+        if (c.includes('チェックイン') || c.includes('checkin') || c.includes('check-in')) checkinIndex = idx;
+        if (c.includes('ステータス') || c.includes('状態') || c.includes('status') || c.includes('参加')) statusIndex = idx;
+        if (c.includes('支払') || c.includes('決済') || c.includes('pay')) paymentIndex = idx;
+      });
+
+      if (entryNameIndex === -1) entryNameIndex = 2;
+      if (accountNameIndex === -1) accountNameIndex = 1;
+
+      const validParticipants = [];
+
+      for (let i = 1; i < lines.length; i++) {
+        const parts = parseCSVLine(lines[i]);
+        if (parts.length <= entryNameIndex && parts.length <= accountNameIndex) continue;
+        
+        let name = parts[entryNameIndex] ? parts[entryNameIndex] : parts[accountNameIndex];
+        if (!name) continue;
+
+        if (statusIndex !== -1) {
+          const st = (parts[statusIndex] || '').toLowerCase();
+          if (st.match(/(キャンセル|辞退|補欠|無効|落選|cancel|declined)/)) continue;
+        }
+
+        if (checkinIndex !== -1) {
+          const chk = (parts[checkinIndex] || '').toLowerCase();
+          if (chk.match(/(未|なし|^$|-|false|0|no)/) || (!chk.includes('済') && !chk.includes('ok') && !chk.includes('true') && !chk.includes('1') && chk !== '')) {
+            continue;
+          }
+        }
+
+        if (paymentIndex !== -1) {
+          const pay = (parts[paymentIndex] || '').toLowerCase();
+          if (pay.match(/(未|失敗|返金|unpaid|failed)/)) continue;
+        }
+
+        if (/^Player\d+$/i.test(name) || /^[a-zA-Z0-9]{5,8}$/.test(name)) {
+          const altName = parts.find((p, idx) => idx !== entryNameIndex && idx !== accountNameIndex && p.length > 0 && !/^[a-zA-Z0-9]{5,8}$/.test(p) && !/^Player\d+$/i.test(p) && !p.includes('http'));
+          if (altName) {
+            name = altName;
+          }
+        }
+
+        validParticipants.push(name);
+      }
+
+      const finalNames = validParticipants.length > 0 ? validParticipants : lines.slice(1).map(l => {
+        const p = parseCSVLine(l);
+        return p[entryNameIndex] || p[accountNameIndex];
+      }).filter(Boolean);
+
+      return finalNames.map((name, index) => {
+        const numStr = String(index + 1).padStart(2, '0');
+        return { id: `No.${numStr}`, num: numStr, name: name };
+      });
+    }
+
+    function startSessionWithList() {
+      participants = parseListText(document.getElementById('listText').value);
+      if (participants.length === 0) return alert("有効な参加者データがありません。");
+      winnersList = [];
+      document.getElementById('localHistory').innerHTML = '<div style="color:#94a3b8;">まだ当選者はいません</div>';
+      updateCountText();
+
+      if (conn && conn.open) {
+        sendListToDisplay();
+        alert(`${participants.length} 名の有効参加者を読み込み、ディスプレイへ送信しました！`);
+      } else {
+        alert(`${participants.length} 名の有効参加者を準備しました。ディスプレイ側でID「${sessionId}」を入力して接続してください。`);
+      }
+    }
+
+    function sendListToDisplay() {
+      conn.send({ type: 'UPDATE_LIST', list: participants });
+    }
+
+    function toggleDuplicate() {
+      const val = document.getElementById('preventDuplicateToggle').checked;
+      if (conn && conn.open) {
+        conn.send({ type: 'TOGGLE_DUPLICATE', value: val });
+      }
+      updateCountText();
+    }
+
+    function updateCountText() {
+      const preventDuplicate = document.getElementById('preventDuplicateToggle').checked;
+      const remain = preventDuplicate ? participants.length - winnersList.length : participants.length;
+      document.getElementById('remainCountText').textContent = `残り ${remain} 名 / 全 ${participants.length} 名`;
+    }
+
+    function requestDraw() {
+      if (!conn || !conn.open) return alert("ディスプレイが接続されていません。");
+
+      const preventDuplicate = document.getElementById('preventDuplicateToggle').checked;
+      const candidates = preventDuplicate ? participants.filter(p => !winnersList.some(w => w.id === p.id)) : participants;
+
+      if (candidates.length === 0) return alert("抽選対象者がいません！");
+
+      const winner = candidates[Math.floor(Math.random() * candidates.length)];
+      const memo = document.getElementById('itemMemoInput').value.trim();
+      const winnerData = { ...winner, memo: memo || '協賛品指定なし' };
+
+      conn.send({ type: 'START_DRAW', winner });
+
+      addLocalHistory(winnerData);
+      updateCountText();
+    }
+
+    function addLocalHistory(winner) {
+      const box = document.getElementById('localHistory');
+      if (box.children[0] && box.children[0].textContent.includes('まだ当選者はいません')) box.innerHTML = '';
+      winnersList.push(winner);
+      const div = document.createElement('div');
+      div.className = 'history-item';
+      div.innerHTML = `🎉 <b>${winner.id} ${winner.name}</b><span class="memo-tag">[🎁 ${winner.memo}]</span>`;
+      box.prepend(div);
+    }
+
+    async function finishSession() {
+      if (!confirm("抽選セッションを終了して結果を送信しますか？\n（ディスプレイが感謝画面に切り替わります）")) return;
+
+      const webhookUrl = document.getElementById('discordWebhookUrl').value.trim();
+
+      if (webhookUrl && winnersList.length > 0) {
+        const lines = winnersList.map((w, i) => `**${i + 1}.** ${w.id} ${w.name} 様 （🎁 ${w.memo}）`);
+        const content = `🏆 **【ラキボ杯 ランダム賞 抽選結果】** 🏆\n\n` + lines.join('\n');
+        
+        try {
+          await fetch(webhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content })
+          });
+          alert("Discordへ抽選結果を自動投稿しました！");
+        } catch (e) {
+          alert("Discordへの送信に失敗しました。URLを確認してください。");
+        }
+      }
+
+      if (conn && conn.open) {
+        conn.send({ type: 'FINISH_SESSION', winners: winnersList });
+      }
+    }
+  </script>
+</body>
+</html>

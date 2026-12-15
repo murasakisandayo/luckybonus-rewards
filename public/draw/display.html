@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ラキボ杯 ランダム賞 抽選 ディスプレイ</title>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body {
+      background: linear-gradient(180deg, #e9d5ff 0%, #f3e8ff 50%, #e0e7ff 100%);
+      color: #3b0764;
+      font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', sans-serif;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .main-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .title-header {
+      font-size: 32px;
+      font-weight: 900;
+      color: #6b21a8;
+      margin-bottom: 20px;
+    }
+
+    .coin-container {
+      perspective: 1200px;
+      margin-bottom: 30px;
+    }
+    .coin {
+      width: 250px;
+      height: 250px;
+      position: relative;
+      transform-style: preserve-3d;
+      border-radius: 50%;
+      transition: transform 1.5s cubic-bezier(0.15, 0.85, 0.35, 1.2);
+    }
+
+    .coin-front, .coin-back {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      backface-visibility: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      box-shadow: 0 10px 30px rgba(147, 51, 234, 0.2);
+    }
+
+    .coin-front {
+      background: linear-gradient(135deg, #fef08a 0%, #fef3c7 35%, #e2e8f0 70%, #cbd5e1 100%);
+      color: #1e293b;
+      border: 6px solid #ffffff;
+      transform: rotateX(0deg);
+      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.8);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+
+    .coin-label { font-size: 20px; font-weight: 700; opacity: 0.75; margin-bottom: 4px; }
+    .coin-number { font-size: 84px; font-weight: 900; letter-spacing: -2px; }
+
+    .coin-back {
+      background: linear-gradient(135deg, #475569 0%, #334155 50%, #1e293b 100%);
+      color: transparent;
+      border: 6px solid #94a3b8;
+      transform: rotateX(180deg);
+    }
+
+    .spinning { animation: flipVertical 0.2s infinite linear; }
+    @keyframes flipVertical { 0% { transform: rotateX(0deg); } 100% { transform: rotateX(360deg); } }
+
+    .result-box {
+      min-height: 70px;
+      text-align: center;
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 10px;
+    }
+    .result-id { font-size: 28px; font-weight: 700; color: #7e22ce; opacity: 0.8; }
+    .result-name { font-size: 48px; font-weight: 900; color: #581c87; text-shadow: 0 2px 10px rgba(168, 85, 247, 0.25); }
+    .result-suffix { font-size: 28px; font-weight: 700; color: #581c87; }
+
+    .sidebar {
+      width: 320px;
+      background-color: rgba(255, 255, 255, 0.75);
+      border-left: 2px solid #e9d5ff;
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      backdrop-filter: blur(8px);
+    }
+    .sidebar-header {
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 2px solid #f3e8ff; padding-bottom: 10px; margin-bottom: 16px;
+    }
+    .sidebar h2 { font-size: 18px; font-weight: 800; color: #6b21a8; }
+    .history-count { font-size: 12px; font-weight: 700; color: #9333ea; background: #f3e8ff; padding: 2px 8px; border-radius: 12px; }
+    .history-list { list-style: none; overflow-y: auto; flex: 1; }
+    .history-item {
+      padding: 12px 14px; background: #ffffff; border: 1px solid #f3e8ff;
+      box-shadow: 0 2px 6px rgba(147, 51, 234, 0.06); margin-bottom: 10px;
+      border-radius: 12px; font-size: 16px; color: #4c1d95; font-weight: 700;
+    }
+
+    .modal-overlay {
+      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+      background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(8px);
+      display: flex; justify-content: center; align-items: center; z-index: 100;
+    }
+    .modal-card {
+      background: #ffffff; padding: 32px; border-radius: 24px; text-align: center;
+      box-shadow: 0 20px 25px -5px rgba(0,0,0,0.2); max-width: 400px; width: 90%;
+    }
+    .modal-card input {
+      width: 100%; padding: 12px; font-size: 20px; text-align: center;
+      border: 2px solid #c084fc; border-radius: 12px; margin: 16px 0;
+      text-transform: uppercase; letter-spacing: 2px;
+    }
+    .modal-card button {
+      width: 100%; padding: 14px; font-size: 16px; font-weight: bold;
+      background: #9333ea; color: white; border: none; border-radius: 12px; cursor: pointer;
+    }
+
+    .finish-screen {
+      display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+      background: linear-gradient(180deg, #e9d5ff 0%, #f3e8ff 50%, #e0e7ff 100%) !important;
+      flex-direction: column; justify-content: center; align-items: center; z-index: 50; text-align: center;
+    }
+    .finish-title { font-size: 44px; font-weight: 900; color: #581c87; margin-bottom: 8px; }
+    .finish-subtitle { font-size: 20px; color: #7e22ce; margin-bottom: 24px; font-weight: bold; }
+    .finish-card {
+      background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px);
+      border-radius: 24px; border: 2px solid #ffffff; padding: 24px 32px;
+      max-width: 520px; width: 90%; max-height: 55vh; overflow-y: auto;
+      box-shadow: 0 10px 30px rgba(147, 51, 234, 0.15);
+    }
+    .finish-item {
+      padding: 12px 0; border-bottom: 1px dashed #d8b4fe; font-size: 20px;
+      font-weight: bold; color: #4c1d95; text-align: left;
+    }
+    .finish-item:last-child { border-bottom: none; }
+
+    .btn-reset-corner {
+      position: absolute; top: 16px; right: 16px;
+      background: rgba(255, 255, 255, 0.8); border: 1px solid #d8b4fe;
+      color: #7e22ce; padding: 6px 12px; font-size: 12px; font-weight: bold;
+      border-radius: 20px; cursor: pointer; backdrop-filter: blur(4px);
+      transition: all 0.2s; z-index: 60;
+    }
+    .btn-reset-corner:hover { background: #ffffff; color: #9333ea; border-color: #9333ea; }
+  </style>
+</head>
+<body>
+
+  <!-- ID入力モーダル -->
+  <div class="modal-overlay" id="connectModal">
+    <div class="modal-card">
+      <h2 style="color:#581c87; font-size:20px;">リモコンと接続</h2>
+      <p style="font-size:12px; color:#64748b; margin-top:4px;">リモコン画面に表示されている6桁IDを入力</p>
+      <input type="text" id="sessionIdInput" placeholder="例: A1B2C3" maxlength="6">
+      <button onclick="connectToController()">接続する</button>
+    </div>
+  </div>
+
+  <!-- メイン抽選エリア -->
+  <div class="main-area">
+    <div class="title-header">🏆 ラキボ杯 ランダム賞 抽選 🏆</div>
+
+    <div class="coin-container">
+      <div class="coin" id="coin">
+        <div class="coin-front">
+          <span class="coin-label" id="coinLabel">No.</span>
+          <span class="coin-number" id="coinNumber">?</span>
+        </div>
+        <div class="coin-back"></div>
+      </div>
+    </div>
+
+    <div class="result-box" id="resultBox">
+      <span class="result-name" style="font-size: 32px; opacity: 0.7;">リモコンからの操作待ち</span>
+    </div>
+  </div>
+
+  <!-- サイドバー（当選履歴） -->
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <h2>当選者リスト</h2>
+      <span class="history-count" id="historyCount">残り -- 名</span>
+    </div>
+    <ul class="history-list" id="history"></ul>
+  </div>
+
+  <!-- 感謝（お礼）画面 -->
+  <div class="finish-screen" id="finishScreen">
+    <button class="btn-reset-corner" onclick="resetDisplay()">🔄 リセット</button>
+    <div class="finish-title">🎉 ご参加ありがとうございました！ 🎉</div>
+    <div class="finish-subtitle">本日のランダム賞 当選者の皆様</div>
+    <div class="finish-card" id="finalWinnersList"></div>
+  </div>
+
+  <script>
+    let peer = null;
+    let conn = null;
+    let participants = JSON.parse(localStorage.getItem('luckybo_participants_disp') || '[]');
+    let winnersList = JSON.parse(localStorage.getItem('luckybo_winners_disp') || '[]');
+    let preventDuplicate = true;
+    let shuffleInterval = null;
+
+    window.addEventListener('DOMContentLoaded', () => {
+      renderWinners();
+    });
+
+    function connectToController() {
+      const input = document.getElementById('sessionIdInput').value.trim().toUpperCase();
+      if (!input) return alert("IDを入力してください");
+
+      if (peer) peer.destroy();
+      peer = new Peer();
+
+      peer.on('open', () => {
+        conn = peer.connect(`luckybo-session-${input}`);
+
+        conn.on('open', () => {
+          document.getElementById('connectModal').style.display = 'none';
+          conn.send({ type: 'REQUEST_LATEST_DATA' });
+        });
+
+        conn.on('data', (data) => {
+          if (data.type === 'SYNC_FULL_DATA') {
+            participants = data.participants || [];
+            winnersList = data.winners || [];
+            saveAndRender();
+          } 
+          else if (data.type === 'UPDATE_LIST') {
+            participants = data.list;
+            if (data.winners) winnersList = data.winners;
+            saveAndRender();
+          } 
+          else if (data.type === 'TOGGLE_DUPLICATE') {
+            preventDuplicate = data.value;
+            updateRemainBadge();
+          } 
+          else if (data.type === 'START_DRAW') {
+            runDrawAnimation(data.winner);
+          } 
+          else if (data.type === 'FINISH_SESSION') {
+            showFinishScreen(data.winners);
+          }
+        });
+
+        conn.on('error', (err) => {
+          alert("リモコンへの接続に失敗しました。IDが間違っていないか確認してください。");
+        });
+      });
+
+      peer.on('error', (err) => {
+        alert("通信初期化エラーが発生しました。時間を置いて再度お試しください。");
+      });
+    }
+
+    function saveAndRender() {
+      localStorage.setItem('luckybo_participants_disp', JSON.stringify(participants));
+      localStorage.setItem('luckybo_winners_disp', JSON.stringify(winnersList));
+      renderWinners();
+    }
+
+    function runDrawAnimation(winner) {
+      const coin = document.getElementById('coin');
+      const coinNumber = document.getElementById('coinNumber');
+      const resultBox = document.getElementById('resultBox');
+
+      if (shuffleInterval) clearInterval(shuffleInterval);
+
+      resultBox.innerHTML = `<span class="result-name" style="font-size: 32px;">抽選中...</span>`;
+      coin.classList.add('spinning');
+
+      shuffleInterval = setInterval(() => {
+        const randomNum = Math.floor(Math.random() * 99) + 1;
+        coinNumber.textContent = String(randomNum).padStart(2, '0');
+      }, 100);
+
+      setTimeout(() => {
+        clearInterval(shuffleInterval);
+        coin.classList.remove('spinning');
+        
+        coinNumber.textContent = winner.num;
+
+        resultBox.innerHTML = `
+          <span class="result-id">${winner.id}</span>
+          <span class="result-name">${winner.name}</span>
+          <span class="result-suffix">さん</span>
+        `;
+
+        winnersList.push(winner);
+        saveAndRender();
+
+        confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+      }, 1500);
+    }
+
+    function renderWinners() {
+      const container = document.getElementById('history');
+      container.innerHTML = '';
+      [...winnersList].reverse().forEach(w => {
+        const li = document.createElement('li');
+        li.className = 'history-item';
+        li.textContent = `${w.id} ${w.name} さん`;
+        container.appendChild(li);
+      });
+      updateRemainBadge();
+    }
+
+    function updateRemainBadge() {
+      const remain = preventDuplicate ? participants.length - winnersList.length : participants.length;
+      document.getElementById('historyCount').textContent = `残り ${remain < 0 ? 0 : remain} 名`;
+    }
+
+    function showFinishScreen(winners) {
+      const screen = document.getElementById('finishScreen');
+      const listContainer = document.getElementById('finalWinnersList');
+      listContainer.innerHTML = '';
+
+      const listToShow = winners && winners.length > 0 ? winners : winnersList;
+
+      listToShow.forEach((w, i) => {
+        const div = document.createElement('div');
+        div.className = 'finish-item';
+        div.textContent = `${i + 1}. ${w.id} ${w.name} 様`;
+        listContainer.appendChild(div);
+      });
+
+      screen.style.display = 'flex';
+      confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 } });
+    }
+
+    function resetDisplay() {
+      if (!confirm("画面を初期化して次の大会の待機状態に戻しますか？")) return;
+      localStorage.removeItem('luckybo_participants_disp');
+      localStorage.removeItem('luckybo_winners_disp');
+      location.reload();
+    }
+  </script>
+</body>
+</html>
