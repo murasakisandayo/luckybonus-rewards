@@ -1,6 +1,6 @@
 /* Lottery-only, encrypted ephemeral Supabase Broadcast transport, protocol v1.
  * No database writes, user accounts, or external client script.
- * The 100-bit pairing code is shared only with the intended display.
+ * Six-character pairing is for convenience, not strong authentication.
  */
 (function () {
   'use strict';
@@ -9,10 +9,10 @@
   const unhex = s => Uint8Array.from(s.match(/../g) || [], x => parseInt(x,16));
   const enc = new TextEncoder(), dec = new TextDecoder();
   const digest = s => crypto.subtle.digest('SHA-256', enc.encode(s));
-  const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), b => alphabet[b & 31]).join('');
+  const makeCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => alphabet[b & 31]).join('');
   const normalize = s => String(s).toUpperCase().replace(/[\s-]/g,'');
-  const valid = s => /^[0-9A-HJKMNP-TV-Z]{20}$/.test(s);
-  const format = s => s.match(/.{1,4}/g).join('-');
+  const valid = s => /^[0-9A-HJKMNP-TV-Z]{6}$/.test(s);
+  const format = s => s;
   const encode = a => btoa(Array.from(a, b => String.fromCharCode(b)).join(''));
   const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const allowed = {
